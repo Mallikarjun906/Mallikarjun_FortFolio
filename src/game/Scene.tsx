@@ -1,0 +1,459 @@
+import {
+  Component,
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { AdaptiveDpr } from "@react-three/drei";
+import * as T from "three";
+import AiraCat, { type Pose } from "../characters/AiraCat";
+import { controls, spot, walkable } from "./state";
+import { entries, worlds } from "../data/profile";
+const Environment = lazy(() => import("./Environment"));
+type Props = {
+  trip: number;
+  world: number;
+  playing: boolean;
+  day: boolean;
+  low: boolean;
+  paused: boolean;
+  onOpen: (i: number) => void;
+  onTravel: () => void;
+  onNear: (i: number) => void;
+  onEgg: () => void;
+  onReady: () => void;
+};
+class Boundary extends Component<
+  { children: ReactNode; fallback: ReactNode },
+  { bad: boolean }
+> {
+  state = { bad: false };
+  static getDerivedStateFromError() {
+    return { bad: true };
+  }
+  render() {
+    return this.state.bad ? this.props.fallback : this.props.children;
+  }
+}
+function FrameBudget() {
+  const regress = useThree((state) => state.performance.regress);
+  const window = useRef({ seconds: 0, frames: 0 });
+  useFrame(({ gl }, dt) => {
+    if (dt > 1) return;
+    const w = window.current;
+    w.seconds += dt;
+    w.frames++;
+    if (w.seconds >= 1) {
+      gl.domElement.dataset.renderFps = String(
+        Math.round(w.frames / w.seconds),
+      );
+      if (w.frames / w.seconds < 32) regress();
+      w.seconds = 0;
+      w.frames = 0;
+    }
+  });
+  return null;
+}
+function Actor(p: Props) {
+  const latest = useRef(p);
+  latest.current = p;
+  const requestedExhibit = useRef(-1);
+  const cat = useRef<T.Group>(null!),
+    pose = useRef<Pose>("sleep"),
+    keys = useRef(new Set<string>()),
+    angle = useRef(0.26),
+    vy = useRef(0),
+    height = useRef(0),
+    age = useRef(0),
+    ready = useRef(false);
+  const { camera, gl } = useThree(),
+    points = useMemo(
+      () => entries(p.world).map((_, i, a) => spot(i, a.length)),
+      [p.world],
+    );
+  const look = useRef(new T.Vector3()),
+    cam = useRef(new T.Vector3()),
+    drag = useRef(0),
+    route = useRef<[number, number][]>([]),
+    lastTarget = useRef<[number, number] | null>(null);
+  useEffect(() => {
+    const el = gl.domElement;
+    let last: number | null = null;
+    const down = (e: KeyboardEvent) => {
+      const p = latest.current;
+      if (!p.playing || p.paused || e.ctrlKey || e.metaKey) return;
+      const k = e.key.toLowerCase();
+      if (
+        k === " " &&
+        e.target instanceof HTMLElement &&
+        e.target.closest("button,a,input,textarea")
+      )
+        return;
+      if (
+        [
+          " ",
+          "arrowup",
+          "arrowdown",
+          "arrowleft",
+          "arrowright",
+          "w",
+          "a",
+          "s",
+          "d",
+          "shift",
+          "e",
+        ].includes(k)
+      ) {
+        e.preventDefault();
+        keys.current.add(k);
+        if (k === " " && !e.repeat) controls.jump = true;
+        if (k === "e" && !e.repeat) {
+          if (controls.near === -2) p.onTravel();
+          else if (controls.near >= 0) p.onOpen(controls.near);
+        }
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+        keys.current.delete(e.key.toLowerCase());
+      },
+      blur = () => keys.current.clear(),
+      pd = (e: PointerEvent) => {
+        last = e.clientX;
+        drag.current = 0;
+      },
+      pm = (e: PointerEvent) => {
+        if (last !== null && p.playing) {
+          const dx = e.clientX - last;
+          drag.current += Math.abs(dx);
+          angle.current -= dx * 0.007;
+          last = e.clientX;
+        }
+      },
+      pu = () => {
+        last = null;
+      };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    el.addEventListener("pointerdown", pd);
+    window.addEventListener("pointermove", pm);
+    window.addEventListener("pointerup", pu);
+    return () => {
+      blur();
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
+      el.removeEventListener("pointerdown", pd);
+      window.removeEventListener("pointermove", pm);
+      window.removeEventListener("pointerup", pu);
+    };
+  }, [p.playing, p.paused, gl]);
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05),
+      g = cat.current;
+    age.current += dt;
+    const t = age.current,
+      reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!ready.current) {
+      ready.current = true;
+      p.onReady();
+    }
+    if (!p.playing) {
+      const intro = !controls.skip && !reduced;
+      pose.current = !intro
+        ? "idle"
+        : t < 0.75
+          ? "sleep"
+          : t < 1
+            ? "wake"
+            : t < 1.65
+              ? "stretch"
+              : t < 2.4
+                ? "walk"
+                : t % 15 > 12
+                  ? "wave"
+                  : "idle";
+      g.position.z = intro ? Math.min(0.38, t * 0.16) : 0.38;
+      g.rotation.y = -0.26;
+      camera.position.set(
+        0,
+        1.58,
+        5.65 + (intro ? Math.max(0, 1 - t * 0.43) : 0),
+      );
+      camera.lookAt(0, 1.26, 0);
+      return;
+    }
+    if (p.paused) {
+      pose.current = p.world === 4 ? "dance" : p.world === 6 ? "wave" : "sit";
+      return;
+    }
+    const k = keys.current;
+    let x =
+        Number(k.has("d") || k.has("arrowright")) -
+        Number(k.has("a") || k.has("arrowleft")) +
+        controls.x,
+      z =
+        Number(k.has("s") || k.has("arrowdown")) -
+        Number(k.has("w") || k.has("arrowup")) +
+        controls.z;
+    const manual = Math.hypot(x, z) > 0.08;
+    if (manual) {
+      requestedExhibit.current = -1;
+      controls.target = null;
+      const a = angle.current,
+        ox = x;
+      x = x * Math.cos(a) + z * Math.sin(a);
+      z = z * Math.cos(a) - ox * Math.sin(a);
+    }
+    if (controls.target && !manual) {
+      if (lastTarget.current !== controls.target) {
+        lastTarget.current = controls.target;
+        route.current = findPath(
+          g.position.x,
+          g.position.z,
+          controls.target,
+          points,
+        );
+      }
+      const step = route.current[0];
+      if (step) {
+        x = step[0] - g.position.x;
+        z = step[1] - g.position.z;
+        if (Math.hypot(x, z) < 0.035) {
+          route.current.shift();
+          x = z = 0;
+        }
+      } else controls.target = null;
+    }
+    const speed = k.has("shift") ? 5.5 : 3.35,
+      len = Math.hypot(x, z);
+    if (len > 0.03) {
+      const stride = manual ? speed * dt : Math.min(len, speed * dt);
+      x = (x / len) * stride;
+      z = (z / len) * stride;
+      if (walkable(g.position.x + x, g.position.z, points)) g.position.x += x;
+      if (walkable(g.position.x, g.position.z + z, points)) g.position.z += z;
+      const a = Math.atan2(x, z);
+      g.rotation.y +=
+        Math.atan2(Math.sin(a - g.rotation.y), Math.cos(a - g.rotation.y)) *
+        Math.min(dt * 12, 1);
+    }
+    if (controls.jump && height.current === 0) vy.current = 4.4;
+    controls.jump = false;
+    height.current = Math.max(0, height.current + vy.current * dt);
+    vy.current -= 11 * dt;
+    if (height.current === 0) vy.current = 0;
+    g.position.y = height.current;
+    pose.current =
+      height.current > 0.01
+        ? "jump"
+        : len > 0.045
+          ? k.has("shift")
+            ? "run"
+            : "walk"
+          : p.world === 6
+            ? "wave"
+            : p.world === 4 && t % 8 > 6
+              ? "celebrate"
+              : t % 13 > 11
+                ? "point"
+                : "idle";
+    const dot = document.getElementById("playerDot");
+    if (dot) {
+      dot.dataset.height = height.current.toFixed(2);
+      dot.dataset.heading = angle.current.toFixed(2);
+      dot.dataset.pose = pose.current;
+      dot.style.left = 50 + g.position.x * 3.7 + "%";
+      dot.style.top = 50 + g.position.z * 3.7 + "%";
+    }
+    let near = -1,
+      minDistance = 2.38;
+    points.forEach(([a, b], i) => {
+      const distance = Math.hypot(a - g.position.x, b - g.position.z);
+      if (distance < minDistance) {
+        near = i;
+        minDistance = distance;
+      }
+    });
+    if (Math.hypot(g.position.x - 7, g.position.z - 6) < 2.3) near = -2;
+    if (near >= 0 && near === requestedExhibit.current) {
+      requestedExhibit.current = -1;
+      controls.target = null;
+      p.onOpen(near);
+    }
+    if (near !== controls.near) {
+      controls.near = near;
+      p.onNear(near);
+    }
+    cam.current.set(
+      g.position.x + Math.sin(angle.current) * 7,
+      4.8,
+      g.position.z + Math.cos(angle.current) * 7,
+    );
+    camera.position.lerp(cam.current, 1 - Math.exp(-dt * 5));
+    look.current.set(g.position.x, 1, g.position.z);
+    camera.lookAt(look.current);
+  });
+  return (
+    <>
+      <group ref={cat} position={[0, 0, p.playing ? 9.5 : 0]}>
+        <AiraCat pose={pose} scale={p.playing ? 0.74 : 1} />
+        <mesh
+          rotation={[-Math.PI / 2, 0, 0]}
+          position={[0, 0.012, 0.02]}
+          scale={[0.66, 0.37, 1]}
+        >
+          <circleGeometry args={[1, 40]} />
+          <meshBasicMaterial
+            color="#080c14"
+            transparent
+            opacity={0.32}
+            depthWrite={false}
+          />
+        </mesh>
+      </group>
+      {p.playing && (
+        <Suspense fallback={null}>
+          <Environment
+            world={p.world}
+            low={p.low}
+            points={points}
+            onTravel={p.onTravel}
+            onEgg={p.onEgg}
+            onExhibit={(i) => {
+              if (controls.near === i) p.onOpen(i);
+              else {
+                requestedExhibit.current = i;
+                controls.target = [points[i][0], points[i][1] + 1.4];
+              }
+            }}
+            onGround={(x, z) => {
+              if (drag.current < 5) {
+                requestedExhibit.current = -1;
+                controls.target = [x, z];
+              }
+            }}
+          />
+        </Suspense>
+      )}
+    </>
+  );
+}
+function findPath(
+  x: number,
+  z: number,
+  goal: [number, number],
+  points: [number, number][],
+): [number, number][] {
+  const start: [number, number] = [Math.round(x * 2), Math.round(z * 2)],
+    queue = [start],
+    seen = new Map<string, [number, number] | null>([[start.join(), null]]);
+  let closest = start,
+    best = Infinity;
+  for (let i = 0; i < queue.length; i++) {
+    const here = queue[i],
+      d = Math.hypot(here[0] / 2 - goal[0], here[1] / 2 - goal[1]);
+    if (d < best) {
+      closest = here;
+      best = d;
+    }
+    if (d < 0.38) break;
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const next: [number, number] = [here[0] + dx, here[1] + dz];
+      if (
+        !seen.has(next.join()) &&
+        walkable(next[0] / 2, next[1] / 2, points)
+      ) {
+        seen.set(next.join(), here);
+        queue.push(next);
+      }
+    }
+  }
+  const path: [number, number][] = [];
+  let n: [number, number] | null | undefined = closest;
+  while (n) {
+    path.unshift([n[0] / 2, n[1] / 2]);
+    n = seen.get(n.join());
+  }
+  return path.slice(1);
+}
+export default function Scene(p: Props) {
+  const [hidden, setHidden] = useState(document.hidden),
+    [lost, setLost] = useState(false);
+  useEffect(() => {
+    const fn = () => setHidden(document.hidden);
+    document.addEventListener("visibilitychange", fn);
+    return () => document.removeEventListener("visibilitychange", fn);
+  }, []);
+  const fallback = (
+    <a href="/portfolio" className="fallback">
+      Open lightweight portfolio ↗
+    </a>
+  );
+  return (
+    <Boundary fallback={fallback}>
+      {lost ? (
+        fallback
+      ) : (
+        <Canvas
+          frameloop={hidden ? "never" : "always"}
+          dpr={p.low ? 1 : [1, 1.6]}
+          camera={{
+            fov: p.playing ? 47 : 28,
+            position: p.playing ? [2, 4.8, 16] : [0, 1.58, 6],
+          }}
+          gl={{
+            alpha: true,
+            antialias: !p.low,
+            powerPreference: p.low ? "low-power" : "high-performance",
+          }}
+          fallback={fallback}
+          onCreated={({ gl }) =>
+            gl.domElement.addEventListener(
+              "webglcontextlost",
+              () => setLost(true),
+              { once: true },
+            )
+          }
+        >
+          {p.playing && (
+            <>
+              <color
+                attach="background"
+                args={[p.day ? "#34455d" : "#111727"]}
+              />
+              <fog
+                attach="fog"
+                args={[p.day ? "#34455d" : "#111727", 15, 44]}
+              />
+            </>
+          )}
+          <ambientLight intensity={p.day ? 1.65 : 1.22} />
+          <directionalLight
+            position={[-3, 5, 5]}
+            intensity={2.2}
+            color="#ffdbaf"
+          />
+          <directionalLight
+            position={[4, 3, -2]}
+            color={p.playing ? worlds[p.world][3] : "#b2a3ff"}
+            intensity={2.6}
+          />
+          <Actor key={p.trip + ":" + p.world + String(p.playing)} {...p} />
+          <FrameBudget />
+          <AdaptiveDpr />
+        </Canvas>
+      )}
+    </Boundary>
+  );
+}

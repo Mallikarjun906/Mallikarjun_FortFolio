@@ -1,0 +1,2 @@
+# Mallikarjun's Universe
+The workspace was empty and had no Git repository. Implement the requested phases in order: scaffold strict React/TypeScript, build an articulated AIRA, add exploration and seven themed worlds, centralize profile content, add the independent recruiter route, adapt controls and graphics, then verify lint, types, tests, browser behavior and the production build. Use procedural meshes and original environment illustrations. Leave unknown contact and project metadata editable. Prepare static hosting without deploying.
