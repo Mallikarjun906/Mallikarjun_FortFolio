@@ -3,6 +3,7 @@ export const controls = {
   x: 0,
   z: 0,
   jump: false,
+  altitudeStep: 0,
   target: null as [number, number] | null,
   skip: false,
   near: -1,

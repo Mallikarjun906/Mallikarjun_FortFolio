@@ -15,9 +15,11 @@ import { meow } from "../audio";
 import AiraCat, { type Pose } from "../characters/AiraCat";
 import { controls, spot, walkable } from "./state";
 import { entries, worlds } from "../data/profile";
+const GalaxyPod = lazy(() => import("../worlds/GalaxyPod"));
 const Environment = lazy(() => import("./Environment"));
 type Props = {
   trip: number;
+  firstPerson: boolean;
   inspect: number;
   phase: number;
   rotation: number;
@@ -68,9 +70,14 @@ function FrameBudget() {
 function Actor(p: Props) {
   const latest = useRef(p);
   latest.current = p;
+  const flying = p.playing && p.world === 1;
+  const altitude = useRef(1.05),
+    eyePitch = useRef(0),
+    orbitPitch = useRef(0.5);
   const reaction = useRef(0);
   const escort = useRef({ item: -1, path: [] as [number, number][] });
   const requestedExhibit = useRef(-1);
+  const avatar = useRef<T.Group>(null!);
   const cat = useRef<T.Group>(null!),
     pose = useRef<Pose>("sleep"),
     keys = useRef(new Set<string>()),
@@ -91,7 +98,7 @@ function Actor(p: Props) {
     lastTarget = useRef<[number, number] | null>(null);
   useEffect(() => {
     const el = gl.domElement;
-    let last: number | null = null;
+    let last: { id: number; x: number; y: number } | null = null;
     const down = (e: KeyboardEvent) => {
       const p = latest.current;
       if (!p.playing || p.paused || e.ctrlKey || e.metaKey) return;
@@ -114,12 +121,19 @@ function Actor(p: Props) {
           "s",
           "d",
           "shift",
+          "j",
+          "l",
+          "i",
+          "k",
+          ...(p.world === 1 ? ["c"] : []),
           "e",
         ].includes(k)
       ) {
         e.preventDefault();
+        if (k !== " " && k !== "e" && document.activeElement !== el)
+          el.focus({ preventScroll: true });
         keys.current.add(k);
-        if (k === " " && !e.repeat) controls.jump = true;
+        if (k === " " && !e.repeat && p.world !== 1) controls.jump = true;
         if (k === "e" && !e.repeat) {
           if (controls.near === -2) p.onTravel();
           else if (controls.near >= 0) p.onOpen(controls.near);
@@ -131,20 +145,34 @@ function Actor(p: Props) {
       },
       blur = () => keys.current.clear(),
       pd = (e: PointerEvent) => {
-        last = e.clientX;
+        if (last || p.paused || !p.playing) return;
+        last = { id: e.pointerId, x: e.clientX, y: e.clientY };
         controls.galaxyOverview = false;
         drag.current = 0;
       },
       pm = (e: PointerEvent) => {
-        if (last !== null && p.playing) {
-          const dx = e.clientX - last;
-          drag.current += Math.abs(dx);
+        if (last?.id === e.pointerId && p.playing && !p.paused) {
+          const dx = e.clientX - last.x,
+            dy = e.clientY - last.y;
+          drag.current += Math.hypot(dx, dy);
           angle.current -= dx * 0.007;
-          last = e.clientX;
+          if (latest.current.firstPerson)
+            eyePitch.current = T.MathUtils.clamp(
+              eyePitch.current - dy * 0.006,
+              -1.48,
+              1.48,
+            );
+          else
+            orbitPitch.current = T.MathUtils.clamp(
+              orbitPitch.current + dy * 0.006,
+              -0.18,
+              1.4,
+            );
+          last = { id: e.pointerId, x: e.clientX, y: e.clientY };
         }
       },
-      pu = () => {
-        last = null;
+      pu = (e: PointerEvent) => {
+        if (last?.id === e.pointerId) last = null;
       };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
@@ -152,6 +180,7 @@ function Actor(p: Props) {
     el.addEventListener("pointerdown", pd);
     window.addEventListener("pointermove", pm);
     window.addEventListener("pointerup", pu);
+    window.addEventListener("pointercancel", pu);
     return () => {
       blur();
       window.removeEventListener("keydown", down);
@@ -160,6 +189,7 @@ function Actor(p: Props) {
       el.removeEventListener("pointerdown", pd);
       window.removeEventListener("pointermove", pm);
       window.removeEventListener("pointerup", pu);
+      window.removeEventListener("pointercancel", pu);
     };
   }, [p.playing, p.paused, gl]);
   useFrame((_, delta) => {
@@ -168,7 +198,23 @@ function Actor(p: Props) {
     age.current += dt;
     const t = age.current,
       reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const pov =
+      p.playing && p.firstPerson && !p.paused && !controls.galaxyOverview;
+    avatar.current.visible =
+      !p.playing || !p.firstPerson || p.inspect >= 0 || controls.galaxyOverview;
+    const fov = !p.playing ? 28 : pov ? 72 : 47;
+    if (camera instanceof T.PerspectiveCamera && camera.fov !== fov) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+    if (flying)
+      g.position.y =
+        altitude.current + (reduced ? 0 : 0.045 * Math.sin(t * 1.7));
     if (!ready.current) {
+      if (p.playing) {
+        gl.domElement.tabIndex = -1;
+        gl.domElement.focus({ preventScroll: true });
+      }
       ready.current = true;
       p.onReady();
     }
@@ -242,7 +288,7 @@ function Actor(p: Props) {
             g.position.z += dz * f;
             g.rotation.y = Math.atan2(dx, dz);
           }
-          pose.current = "walk";
+          pose.current = flying ? "sit" : "walk";
           return;
         }
         const face =
@@ -263,6 +309,37 @@ function Actor(p: Props) {
     }
     escort.current.item = -1;
     const k = keys.current;
+    const turn = Number(k.has("j")) - Number(k.has("l"));
+    const tilt = Number(k.has("i")) - Number(k.has("k"));
+    if (turn || tilt) controls.galaxyOverview = false;
+    angle.current += turn * dt * 1.8;
+    if (p.firstPerson)
+      eyePitch.current = T.MathUtils.clamp(
+        eyePitch.current + tilt * dt * 1.4,
+        -1.48,
+        1.48,
+      );
+    else
+      orbitPitch.current = T.MathUtils.clamp(
+        orbitPitch.current - tilt * dt * 1.4,
+        -0.18,
+        1.4,
+      );
+    if (flying) {
+      const lift = Number(k.has(" ")) - Number(k.has("c"));
+      if (lift || controls.altitudeStep) {
+        controls.target = null;
+        requestedExhibit.current = -1;
+        controls.galaxyOverview = false;
+      } else if (controls.target || requestedExhibit.current >= 0)
+        altitude.current = T.MathUtils.damp(altitude.current, 1.05, 2.8, dt);
+      altitude.current = T.MathUtils.clamp(
+        altitude.current + lift * dt * 2.5 + controls.altitudeStep,
+        0.65,
+        6,
+      );
+      controls.altitudeStep = 0;
+    }
     let x =
         Number(k.has("d") || k.has("arrowright")) -
         Number(k.has("a") || k.has("arrowleft")) +
@@ -309,19 +386,27 @@ function Actor(p: Props) {
       z = (z / len) * stride;
       if (walkable(g.position.x + x, g.position.z, points)) g.position.x += x;
       if (walkable(g.position.x, g.position.z + z, points)) g.position.z += z;
+      if (p.world === 0) g.position.z = Math.max(-10.3, g.position.z);
+      if (p.world === 4) {
+        g.position.z = Math.max(-9.4, g.position.z);
+        g.position.x = T.MathUtils.clamp(g.position.x, -10.3, 10.3);
+      }
       const a = Math.atan2(x, z);
       g.rotation.y +=
         Math.atan2(Math.sin(a - g.rotation.y), Math.cos(a - g.rotation.y)) *
         Math.min(dt * 12, 1);
     }
-    if (controls.jump && height.current === 0) vy.current = 4.4;
-    controls.jump = false;
-    height.current = Math.max(0, height.current + vy.current * dt);
-    vy.current -= 11 * dt;
-    if (height.current === 0) vy.current = 0;
-    g.position.y = height.current;
-    pose.current =
-      height.current > 0.01
+    if (!flying) {
+      if (controls.jump && height.current === 0) vy.current = 4.4;
+      controls.jump = false;
+      height.current = Math.max(0, height.current + vy.current * dt);
+      vy.current -= 11 * dt;
+      if (height.current === 0) vy.current = 0;
+      g.position.y = height.current;
+    }
+    pose.current = flying
+      ? "sit"
+      : height.current > 0.01
         ? "jump"
         : len > 0.045
           ? k.has("shift")
@@ -342,7 +427,13 @@ function Actor(p: Props) {
       pose.current = "wave";
     const dot = document.getElementById("playerDot");
     if (dot) {
-      dot.dataset.height = height.current.toFixed(2);
+      dot.dataset.height = (flying ? altitude.current : height.current).toFixed(
+        2,
+      );
+      dot.dataset.view = pov ? "eyes" : "follow";
+      dot.dataset.pitch = (pov ? eyePitch.current : orbitPitch.current).toFixed(
+        2,
+      );
       dot.dataset.heading = angle.current.toFixed(2);
       dot.dataset.pose = pose.current;
       dot.style.left = 50 + g.position.x * 3.7 + "%";
@@ -351,13 +442,24 @@ function Actor(p: Props) {
     let near = -1,
       minDistance = 2.38;
     points.forEach(([a, b], i) => {
-      const distance = Math.hypot(a - g.position.x, b - g.position.z);
+      const distance = Math.hypot(
+        a - g.position.x,
+        b - g.position.z,
+        flying ? altitude.current - 1.05 : 0,
+      );
       if (distance < minDistance) {
         near = i;
         minDistance = distance;
       }
     });
-    if (Math.hypot(g.position.x - 7, g.position.z - 6) < 2.3) near = -2;
+    if (
+      Math.hypot(
+        g.position.x - 7,
+        g.position.z - 6,
+        flying ? altitude.current - 1.05 : 0,
+      ) < 2.3
+    )
+      near = -2;
     if (near >= 0 && near === requestedExhibit.current) {
       requestedExhibit.current = -1;
       controls.target = null;
@@ -367,11 +469,29 @@ function Actor(p: Props) {
       controls.near = near;
       p.onNear(near);
     }
+    if (pov && !controls.galaxyOverview) {
+      camera.position.set(g.position.x, g.position.y + 1.34, g.position.z);
+      camera.rotation.order = "YXZ";
+      camera.rotation.set(eyePitch.current, angle.current, 0);
+      camera.getWorldDirection(look.current).add(camera.position);
+      return;
+    }
+    const followY = flying ? g.position.y + 1 : 1;
+    const radius = 7.95;
     cam.current.set(
-      g.position.x + Math.sin(angle.current) * 7,
-      4.8,
-      g.position.z + Math.cos(angle.current) * 7,
+      g.position.x +
+        Math.sin(angle.current) * radius * Math.cos(orbitPitch.current),
+      Math.max(0.3, followY + radius * Math.sin(orbitPitch.current)),
+      g.position.z +
+        Math.cos(angle.current) * radius * Math.cos(orbitPitch.current),
     );
+    if (p.world === 0 || p.world === 4) {
+      // Stop the follow camera on the visitor side of the gallery walls.
+      const backWall = p.world === 0 ? -10.35 : -9.45;
+      cam.current.z = Math.max(backWall, cam.current.z);
+      if (p.world === 4)
+        cam.current.x = T.MathUtils.clamp(cam.current.x, -10.38, 10.38);
+    }
     const overview = p.world === 1 && controls.galaxyOverview;
     if (overview) cam.current.set(0, 9.5, 12);
     camera.position.lerp(
@@ -383,14 +503,21 @@ function Actor(p: Props) {
         cam.current.set(0, 1, -1.8),
         reduced ? 1 : 1 - Math.exp(-dt * 5),
       );
-    else look.current.set(g.position.x, 1, g.position.z);
+    else look.current.set(g.position.x, followY, g.position.z);
     camera.lookAt(look.current);
   });
   return (
     <>
-      <group ref={cat} position={[0, 0, p.playing ? 9.5 : 0]}>
+      <group ref={cat} position={[0, flying ? 1.05 : 0, p.playing ? 9.5 : 0]}>
+        {flying && (
+          <Suspense fallback={null}>
+            <GalaxyPod />
+          </Suspense>
+        )}
         <group
+          ref={avatar}
           onClick={(e) => {
+            if (!avatar.current.visible) return;
             e.stopPropagation();
             if (drag.current > 5 || performance.now() < reaction.current)
               return;
@@ -401,6 +528,7 @@ function Actor(p: Props) {
           <AiraCat pose={pose} scale={p.playing ? 0.74 : 1} />
         </group>
         <mesh
+          visible={!flying && (!p.playing || !p.firstPerson || p.inspect >= 0)}
           rotation={[-Math.PI / 2, 0, 0]}
           position={[0, 0.012, 0.02]}
           scale={[0.66, 0.37, 1]}
@@ -425,9 +553,14 @@ function Actor(p: Props) {
             world={p.world}
             low={p.low}
             points={points}
-            onTravel={p.onTravel}
-            onEgg={p.onEgg}
+            onTravel={() => {
+              if (drag.current < 5) p.onTravel();
+            }}
+            onEgg={() => {
+              if (drag.current < 5) p.onEgg();
+            }}
             onExhibit={(i) => {
+              if (drag.current >= 5) return;
               if (controls.near === i) p.onOpen(i);
               else {
                 requestedExhibit.current = i;

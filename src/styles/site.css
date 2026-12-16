@@ -18,7 +18,10 @@
   font-style: italic;
   font-display: swap;
 }
-h1, h2, h3, .brand {
+h1,
+h2,
+h3,
+.brand {
   font-style: italic;
 }
 :root {
@@ -1177,5 +1180,25 @@ blockquote {
   }
   .airaTag strong {
     font-size: 10px;
+  }
+}
+.flightHint {
+  width: fit-content;
+  background: #101621db;
+  border-radius: 5px;
+  margin-top: 8px;
+  padding: 4px 8px;
+  color: #c6d5df;
+  font-size: 11px;
+}
+.flightButtons {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  pointer-events: auto;
+}
+@media (pointer: coarse) {
+  .flightHint {
+    display: none;
   }
 }

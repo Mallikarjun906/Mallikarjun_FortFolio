@@ -79,7 +79,10 @@ try {
   page.setDefaultTimeout(45000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console",msg=>{if(msg.type()==="error"&&msg.text().includes("Shader Error")) errors.push(msg.text())});
+  page.on("console", (msg) => {
+    if (msg.type() === "error" && msg.text().includes("Shader Error"))
+      errors.push(msg.text());
+  });
   await page.goto(origin);
   await expect(
     page.getByRole("heading", { name: "Mallikarjun’s Universe." }),
@@ -155,6 +158,62 @@ try {
   await expect(dot).not.toHaveAttribute("data-heading", heading);
   asserted(
     "Automatic walking, proximity interaction, keyboard movement, jump and camera rotation",
+  );
+  const viewSwitch = page.getByRole("button", { name: "AIRA’s view" });
+  await viewSwitch.click();
+  await expect(dot).toHaveAttribute("data-view", "eyes");
+  const startYaw = Number(await dot.getAttribute("data-heading"));
+  await page.keyboard.down("j");
+  try {
+    await page.waitForFunction(
+      (y) =>
+        Number(document.querySelector("#playerDot").dataset.heading) - y >
+        2 * Math.PI,
+      startYaw,
+      { timeout: 18000 },
+    );
+  } finally {
+    await page.keyboard.up("j");
+  }
+  await page.mouse.move(
+    canvas.x + canvas.width * 0.55,
+    canvas.y + canvas.height * 0.52,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    canvas.x + canvas.width * 0.59,
+    canvas.y + canvas.height * 0.37,
+    { steps: 6 },
+  );
+  await page.mouse.up();
+  await expect
+    .poll(async () => Number(await dot.getAttribute("data-pitch")))
+    .toBeGreaterThan(0.1);
+  await viewSwitch.click();
+  await expect(dot).toHaveAttribute("data-view", "follow");
+  await page.locator(".worldCard").nth(1).click();
+  await page.waitForSelector(".flightHint");
+  await page.keyboard.down("w");
+  await page.keyboard.down("Space");
+  try {
+    await expect
+      .poll(async () => Number(await dot.getAttribute("data-height")))
+      .toBeGreaterThan(2);
+  } finally {
+    await page.keyboard.up("Space");
+    await page.keyboard.up("w");
+  }
+  await expect(dot).toHaveAttribute("data-pose", "sit");
+  await page.keyboard.down("c");
+  try {
+    await expect
+      .poll(async () => Number(await dot.getAttribute("data-height")))
+      .toBeLessThan(1.3);
+  } finally {
+    await page.keyboard.up("c");
+  }
+  asserted(
+    "Full-turn cat-eye camera, pitch, camera switch, piloted ascent and descent",
   );
   await page.getByRole("button", { name: "Fast travel" }).click();
   await page.getByRole("button", { name: "Start guided tour" }).click();
@@ -267,6 +326,19 @@ try {
       mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     )
     .toBe(true);
+  await mobile.locator(".worldCard").nth(1).tap();
+  await mobile.getByRole("button", { name: "Rise", exact: true }).tap();
+  const md = mobile.locator("#playerDot");
+  await expect
+    .poll(async () => Number(await md.getAttribute("data-height")))
+    .toBeGreaterThan(1.6);
+  await mobile.getByRole("button", { name: "Descend", exact: true }).tap();
+  await expect
+    .poll(async () => Number(await md.getAttribute("data-height")))
+    .toBeLessThan(1.4);
+  await mobile.getByRole("button", { name: "AIRA’s view" }).tap();
+  await expect(md).toHaveAttribute("data-view", "eyes");
+  asserted("Mobile pod altitude controls and cat-eye view");
   await ctx.close();
   asserted("Mobile viewport, joystick, jump control and horizontal overflow");
   const recruiter = await browser.newPage();

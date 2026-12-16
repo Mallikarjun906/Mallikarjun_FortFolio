@@ -121,7 +121,7 @@ export default function Environment({
         <planeGeometry args={[24, 24]} />
         <meshStandardMaterial
           transparent={world === 1}
-          opacity={world === 1 ? 0.065 : 1}
+          opacity={world === 1 ? 0 : 1}
           depthWrite={world !== 1}
           color={
             [

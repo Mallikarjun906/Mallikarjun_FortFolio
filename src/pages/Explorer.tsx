@@ -34,6 +34,7 @@ import {
   Moon,
   SkipForward,
   Keyboard,
+  Eye,
 } from "lucide-react";
 import { Header, Dialog } from "../components/Common";
 import { Detail } from "../components/Content";
@@ -70,6 +71,7 @@ export default function Explorer() {
     setRotation(0);
     setPart("");
   };
+  const [firstPerson, setFirstPerson] = useState(false);
   const [trip, setTrip] = useState(0);
   const [world, setWorld] = useState(0),
     [playing, setPlaying] = useState(false),
@@ -120,6 +122,7 @@ export default function Explorer() {
     controls.near = -1;
     controls.galaxyOverview = false;
     controls.jump = false;
+    controls.altitudeStep = 0;
     const [x, z] = spot(0, entries(w).length, w);
     controls.target = [x, z + 1.45];
     chime(sound);
@@ -145,6 +148,7 @@ export default function Explorer() {
   };
   const back = () => {
     setPlaying(false);
+    setFirstPerson(false);
     setWorld(0);
     setPanel(null);
     controls.skip = true;
@@ -182,6 +186,7 @@ export default function Explorer() {
               }
             >
               <Scene
+                firstPerson={firstPerson}
                 sound={sound}
                 inspect={panel === "exhibit" ? item : -1}
                 phase={phase}
@@ -279,7 +284,23 @@ export default function Explorer() {
               <h2>{worlds[world][0]}</h2>
               <button className="smallBtn" onClick={() => setPanel("atlas")}>
                 <Map size={14} /> Fast travel
+              </button>{" "}
+              <button
+                className="smallBtn"
+                aria-pressed={firstPerson}
+                title="Toggle first-person camera"
+                onClick={() => {
+                  controls.galaxyOverview = false;
+                  setFirstPerson((v) => !v);
+                }}
+              >
+                <Eye size={14} /> AIRA’s view
               </button>
+              {world === 1 && (
+                <div className="flightHint">
+                  Fly with WASD · Space to rise · C to descend
+                </div>
+              )}
             </div>
           )}
           {playing && <div key={trip} className="portalFlash" />}
@@ -392,12 +413,29 @@ export default function Explorer() {
                 >
                   <Compass />
                 </button>
-                <button
-                  className="smallBtn"
-                  onClick={() => (controls.jump = true)}
-                >
-                  Jump
-                </button>
+                {world === 1 ? (
+                  <div className="flightButtons">
+                    <button
+                      className="smallBtn"
+                      onClick={() => (controls.altitudeStep += 0.8)}
+                    >
+                      Rise
+                    </button>
+                    <button
+                      className="smallBtn"
+                      onClick={() => (controls.altitudeStep -= 0.8)}
+                    >
+                      Descend
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    className="smallBtn"
+                    onClick={() => (controls.jump = true)}
+                  >
+                    Jump
+                  </button>
+                )}
               </div>
             </>
           )}
@@ -584,9 +622,12 @@ export default function Explorer() {
               {panel === "help" && (
                 <>
                   <p>
-                    Move with WASD or the arrow keys. Hold Shift to run and
-                    press Space to jump. Drag to rotate the camera. Click the
-                    floor to walk there.
+                    {world === 1
+                      ? "Pilot AIRA’s orbital pod with WASD or the arrow keys. Hold Shift for boost, Space to rise and C to descend. Tap a planet to fly to it."
+                      : "Move with WASD or the arrow keys. Hold Shift to run and press Space to jump. Click the floor to walk there."}{" "}
+                    Choose AIRA’s view to see through her eyes. Drag or swipe to
+                    look all around and up or down. J and L turn, and I and K
+                    tilt the view.
                   </p>
                   <p>
                     Approach an exhibit and press E to discover it. On
