@@ -1,0 +1,124 @@
+dialog:has(.fieldGuide) {
+  margin: 0;
+  left: auto;
+  right: 2vw;
+  bottom: auto;
+  top: 10vh;
+  width: min(36vw, 440px);
+  max-height: 78dvh;
+}
+dialog:has(.fieldGuide)::backdrop {
+  background: rgba(5, 9, 16, 0.16);
+  backdrop-filter: none;
+}
+.fieldGuide > small,
+.simulator > small {
+  color: #bfe5ac;
+  letter-spacing: 0.13em;
+  font-size: 10px;
+  font-weight: 700;
+}
+.fieldGuide blockquote {
+  margin: 8px 0 14px;
+  animation: guide-in 0.25s ease-out;
+}
+.fieldGuide label {
+  display: block;
+  font-size: 13px;
+  margin: 10px 0;
+}
+.fieldGuide select,
+.fieldGuide input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  padding: 0.35em;
+  color: inherit;
+  background: #172331;
+  border: 1px solid #48535c;
+  border-radius: 4px;
+}
+.fieldGuide input[type="range"] {
+  accent-color: #b6d69e;
+}
+.simulator {
+  background: #101a24;
+  border: 1px solid #384954;
+  border-radius: 8px;
+  padding: 12px;
+  margin: 12px 0;
+}
+.simulator h4 {
+  margin: 3px 0 8px;
+}
+.simOptions {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.simOptions button {
+  border: 1px solid #4c606a;
+  border-radius: 5px;
+  padding: 6px 9px;
+  font-size: 12px;
+}
+.simOptions button[aria-pressed="true"] {
+  background: #344a45;
+  border-color: #a6c9ae;
+}
+.simulator output {
+  display: block;
+  white-space: pre-wrap;
+  color: #bae0dc;
+  font: 12px/1.5 monospace;
+  margin-top: 10px;
+}
+.webPreview {
+  border: 1px solid #739b98;
+  padding: 8px;
+  margin-bottom: 8px;
+  font-size: 11px;
+}
+.webPreview div {
+  display: flex;
+  gap: 4px;
+}
+.webPreview span {
+  background: #385251;
+  padding: 3px;
+}
+.viewport0 {
+  max-width: 95px;
+}
+.viewport0 div {
+  flex-direction: column;
+}
+.viewport1 {
+  max-width: 165px;
+}
+@keyframes guide-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 740px) {
+  dialog:has(.fieldGuide) {
+    inset: auto 2vw 2vh;
+    width: 96vw;
+    max-height: 48dvh;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fieldGuide blockquote {
+    animation: none;
+  }
+}
+
+.hero.inspecting
+  :is(.playTitle, .heroHud, .interact, .miniMap, .touchControls) {
+  visibility: hidden;
+}

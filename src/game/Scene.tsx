@@ -9,14 +9,20 @@ import {
   type ReactNode,
 } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { AdaptiveDpr } from "@react-three/drei";
+import { AdaptiveDpr } from "@react-three/drei/core/AdaptiveDpr.js";
 import * as T from "three";
+import { meow } from "../audio";
 import AiraCat, { type Pose } from "../characters/AiraCat";
 import { controls, spot, walkable } from "./state";
 import { entries, worlds } from "../data/profile";
 const Environment = lazy(() => import("./Environment"));
 type Props = {
   trip: number;
+  inspect: number;
+  phase: number;
+  rotation: number;
+  sound: boolean;
+  onPart: (name: string) => void;
   world: number;
   playing: boolean;
   day: boolean;
@@ -62,6 +68,8 @@ function FrameBudget() {
 function Actor(p: Props) {
   const latest = useRef(p);
   latest.current = p;
+  const reaction = useRef(0);
+  const escort = useRef({ item: -1, path: [] as [number, number][] });
   const requestedExhibit = useRef(-1);
   const cat = useRef<T.Group>(null!),
     pose = useRef<Pose>("sleep"),
@@ -73,7 +81,7 @@ function Actor(p: Props) {
     ready = useRef(false);
   const { camera, gl } = useThree(),
     points = useMemo(
-      () => entries(p.world).map((_, i, a) => spot(i, a.length)),
+      () => entries(p.world).map((_, i, a) => spot(i, a.length, p.world)),
       [p.world],
     );
   const look = useRef(new T.Vector3()),
@@ -124,6 +132,7 @@ function Actor(p: Props) {
       blur = () => keys.current.clear(),
       pd = (e: PointerEvent) => {
         last = e.clientX;
+        controls.galaxyOverview = false;
         drag.current = 0;
       },
       pm = (e: PointerEvent) => {
@@ -178,6 +187,7 @@ function Actor(p: Props) {
                 : t % 15 > 12
                   ? "wave"
                   : "idle";
+      if (performance.now() < reaction.current) pose.current = "wave";
       g.position.z = intro ? Math.min(0.38, t * 0.16) : 0.38;
       g.rotation.y = -0.26;
       camera.position.set(
@@ -189,9 +199,69 @@ function Actor(p: Props) {
       return;
     }
     if (p.paused) {
-      pose.current = p.world === 4 ? "dance" : p.world === 6 ? "wave" : "sit";
+      if (p.inspect >= 0 && p.world < 5) {
+        const [x, z] = points[p.inspect],
+          y = p.world === 0 && p.inspect === 1 ? 2.65 : 1.08;
+        const portrait = p.world === 0 && p.inspect === 1;
+        const verticalSpan = portrait ? 5.2 : 3.7;
+        const fov =
+          camera instanceof T.PerspectiveCamera ? camera.getEffectiveFOV() : 47;
+        const distance =
+          verticalSpan / (2 * Math.tan(T.MathUtils.degToRad(fov / 2)));
+        const side = innerWidth > 740 ? verticalSpan * 0.33 : 0;
+        cam.current.set(
+          x + side + (portrait ? 0.45 : 1.05),
+          y + 0.82,
+          z + distance,
+        );
+        camera.position.lerp(cam.current, reduced ? 1 : 1 - Math.exp(-dt * 4));
+        const aim = cam.current.set(x + side, y, z);
+        look.current.lerp(aim, reduced ? 1 : 1 - Math.exp(-dt * 5));
+        camera.lookAt(look.current);
+        if (escort.current.item !== p.inspect) {
+          escort.current.item = p.inspect;
+          escort.current.path =
+            Math.hypot(g.position.x - x, g.position.z - z) > 2.4
+              ? findPath(
+                  g.position.x,
+                  g.position.z,
+                  [x - 0.55, z + 1.48],
+                  points,
+                )
+              : [];
+        }
+        const waypoint = escort.current.path[0];
+        if (waypoint) {
+          const dx = waypoint[0] - g.position.x,
+            dz = waypoint[1] - g.position.z,
+            dist = Math.hypot(dx, dz);
+          if (dist < 0.035) escort.current.path.shift();
+          else {
+            const f = Math.min(1, (dt * 3.35) / dist);
+            g.position.x += dx * f;
+            g.position.z += dz * f;
+            g.rotation.y = Math.atan2(dx, dz);
+          }
+          pose.current = "walk";
+          return;
+        }
+        const face =
+          p.world === 0 && p.inspect === 1
+            ? Math.atan2(x - g.position.x, z - g.position.z)
+            : Math.atan2(
+                camera.position.x - g.position.x,
+                camera.position.z - g.position.z,
+              );
+        g.rotation.y +=
+          Math.atan2(
+            Math.sin(face - g.rotation.y),
+            Math.cos(face - g.rotation.y),
+          ) * Math.min(1, dt * 6);
+        pose.current = p.world === 4 && p.inspect < 3 ? "celebrate" : "point";
+      } else pose.current = p.world === 6 ? "wave" : "sit";
       return;
     }
+    escort.current.item = -1;
     const k = keys.current;
     let x =
         Number(k.has("d") || k.has("arrowright")) -
@@ -202,6 +272,7 @@ function Actor(p: Props) {
         Number(k.has("w") || k.has("arrowup")) +
         controls.z;
     const manual = Math.hypot(x, z) > 0.08;
+    if (manual || controls.jump) controls.galaxyOverview = false;
     if (manual) {
       requestedExhibit.current = -1;
       controls.target = null;
@@ -263,6 +334,12 @@ function Actor(p: Props) {
               : t % 13 > 11
                 ? "point"
                 : "idle";
+    if (
+      performance.now() < reaction.current &&
+      len <= 0.045 &&
+      height.current === 0
+    )
+      pose.current = "wave";
     const dot = document.getElementById("playerDot");
     if (dot) {
       dot.dataset.height = height.current.toFixed(2);
@@ -295,14 +372,34 @@ function Actor(p: Props) {
       4.8,
       g.position.z + Math.cos(angle.current) * 7,
     );
-    camera.position.lerp(cam.current, 1 - Math.exp(-dt * 5));
-    look.current.set(g.position.x, 1, g.position.z);
+    const overview = p.world === 1 && controls.galaxyOverview;
+    if (overview) cam.current.set(0, 9.5, 12);
+    camera.position.lerp(
+      cam.current,
+      overview && reduced ? 1 : 1 - Math.exp(-dt * 5),
+    );
+    if (overview)
+      look.current.lerp(
+        cam.current.set(0, 1, -1.8),
+        reduced ? 1 : 1 - Math.exp(-dt * 5),
+      );
+    else look.current.set(g.position.x, 1, g.position.z);
     camera.lookAt(look.current);
   });
   return (
     <>
       <group ref={cat} position={[0, 0, p.playing ? 9.5 : 0]}>
-        <AiraCat pose={pose} scale={p.playing ? 0.74 : 1} />
+        <group
+          onClick={(e) => {
+            e.stopPropagation();
+            if (drag.current > 5 || performance.now() < reaction.current)
+              return;
+            reaction.current = performance.now() + 1100;
+            if (p.sound) meow();
+          }}
+        >
+          <AiraCat pose={pose} scale={p.playing ? 0.74 : 1} />
+        </group>
         <mesh
           rotation={[-Math.PI / 2, 0, 0]}
           position={[0, 0.012, 0.02]}
@@ -320,6 +417,11 @@ function Actor(p: Props) {
       {p.playing && (
         <Suspense fallback={null}>
           <Environment
+            inspect={p.inspect}
+            phase={p.phase}
+            rotation={p.rotation}
+            near={controls.near}
+            onPart={p.onPart}
             world={p.world}
             low={p.low}
             points={points}
@@ -406,6 +508,7 @@ export default function Scene(p: Props) {
         fallback
       ) : (
         <Canvas
+          shadows={p.playing && p.world < 5 && !p.low ? "soft" : false}
           frameloop={hidden ? "never" : "always"}
           dpr={p.low ? 1 : [1, 1.6]}
           camera={{
@@ -440,6 +543,9 @@ export default function Scene(p: Props) {
           )}
           <ambientLight intensity={p.day ? 1.65 : 1.22} />
           <directionalLight
+            castShadow={p.playing && p.world < 5 && !p.low}
+            shadow-mapSize={[512, 512]}
+            shadow-normalBias={0.035}
             position={[-3, 5, 5]}
             intensity={2.2}
             color="#ffdbaf"

@@ -24,6 +24,43 @@ const report = [],
     report.push(s);
     console.log("PASS", s);
   };
+async function checkMeow(page, touch = false) {
+  await page.evaluate(() => {
+    window.meowPlays = [];
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      const result = play.call(this);
+      result.then(
+        () => window.meowPlays.push(this.currentSrc),
+        () => {},
+      );
+      return result;
+    };
+  });
+  const canvas = page.locator(".catScene canvas");
+  await canvas.waitFor();
+  const tap = async () => {
+    const r = await canvas.boundingBox();
+    const x = r.x + r.width * 0.5,
+      y = r.y + r.height * 0.45;
+    if (touch) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+  };
+  await tap();
+  await expect.poll(() => page.evaluate(() => window.meowPlays.length)).toBe(0);
+  await page.getByRole("button", { name: "Enable sound", exact: true }).click();
+  await page.waitForTimeout(1150);
+  await tap();
+  await expect
+    .poll(() => page.evaluate(() => window.meowPlays.length), {
+      timeout: 15000,
+    })
+    .toBe(1);
+  await tap();
+  await page.waitForTimeout(150);
+  await expect.poll(() => page.evaluate(() => window.meowPlays.length)).toBe(1);
+  await page.getByRole("button", { name: "Mute sound", exact: true }).click();
+}
 const options = {
   channel: process.env.BROWSER_CHANNEL || undefined,
   args: ["--enable-unsafe-swiftshader"],
@@ -42,6 +79,7 @@ try {
   page.setDefaultTimeout(45000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console",msg=>{if(msg.type()==="error"&&msg.text().includes("Shader Error")) errors.push(msg.text())});
   await page.goto(origin);
   await expect(
     page.getByRole("heading", { name: "Mallikarjun’s Universe." }),
@@ -73,8 +111,8 @@ try {
       }),
   );
   await page.getByRole("button", { name: "Skip intro" }).click();
-  await page.getByRole("button", { name: "Enable sound", exact: true }).click();
-  await page.getByRole("button", { name: "Mute sound", exact: true }).click();
+  await checkMeow(page);
+  asserted("AIRA mouse meow, mute and repeat-click cooldown");
   await page.getByRole("button", { name: "Graphics settings" }).click();
   await page.getByRole("button", { name: /Environment/ }).click();
   await page.getByRole("button", { name: /Graphics quality/ }).click();
@@ -123,14 +161,48 @@ try {
   for (let w = 0; w < 7; w++) {
     const d = page.getByRole("dialog");
     await expect(d).toBeVisible({ timeout: 90000 });
-    await expect(d.getByRole("heading", { level: 2 })).toHaveText(worlds[w][0]);
-    if (w === 3) {
-      await d.getByRole("button", { name: "Next exhibit" }).click();
-      await expect(d).toContainText("AIRA Voice Assistant");
-    }
+    await expect(d.getByRole("heading", { level: 2 })).toHaveText(
+      worlds[w][0],
+      { timeout: 90000 },
+    );
     worldFps[worlds[w][0]] = Number(
       await page.locator("canvas").getAttribute("data-render-fps"),
     );
+    if (w < 5) {
+      await expect(d.locator(".fieldGuide")).toBeVisible({ timeout: 30000 });
+      const count = [2, 4, 6, 9, 11][w];
+      for (let i = 0; i < count; i++) {
+        if (i)
+          await d
+            .getByRole("button", { name: "Next exhibit", exact: true })
+            .click();
+        await expect(d.locator(".fieldGuide blockquote")).not.toBeEmpty();
+        if (w === 0 && i === 1) {
+          await expect(d).toContainText("That's Mallikarjun");
+          if (process.env.QA_SCREENSHOTS) {
+            await page.waitForTimeout(1400);
+            await page.screenshot({
+              path: process.env.TEMP + "/upgrade-hq.png",
+            });
+          }
+        }
+        if (w === 2 || w === 3) {
+          const buttons = d.locator(".simulator .simOptions button");
+          await buttons.last().click();
+          await expect(d.locator("output")).not.toHaveText(
+            "Select an operation to run the sample.",
+          );
+        }
+        if (w === 3) {
+          await d.getByRole("button", { name: "Next", exact: true }).click();
+          await d.getByRole("button", { name: "Replay", exact: true }).click();
+        }
+        if (w === 4) {
+          await expect(d.locator(".confetti")).toHaveCount(i < 3 ? 1 : 0);
+          await d.getByRole("slider").fill("65");
+        }
+      }
+    }
     console.log("World discovered:", worlds[w][0]);
     await d
       .getByRole("button", {
@@ -152,6 +224,7 @@ try {
   await expect(
     page.getByRole("button", { name: "7 / 7 explored" }),
   ).toBeVisible();
+  await page.close();
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 },
     isMobile: true,
@@ -159,6 +232,11 @@ try {
   });
   const mobile = await ctx.newPage();
   await mobile.goto(origin);
+  await mobile.waitForFunction(
+    () => document.querySelector(".sr")?.textContent === "Scene ready",
+  );
+  await checkMeow(mobile, true);
+  asserted("AIRA touch meow and cooldown");
   await expect(
     mobile.getByRole("button", { name: "Start adventure" }),
   ).toBeVisible();

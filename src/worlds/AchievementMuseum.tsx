@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as T from "three";
+import { GalleryTrim } from "./studio/Interiors";
 import { Block } from "./architecture";
 export default function Museum() {
   const lights = useRef<T.Group>(null!);
@@ -10,6 +11,7 @@ export default function Museum() {
   );
   return (
     <>
+      <GalleryTrim />
       <Block at={[0, 2.3, -10.5]} size={[23, 4.6, 0.3]} color="#493a37" />
       {[-10, -6, -2, 2, 6, 10].map((x) => (
         <group key={x}>

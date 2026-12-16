@@ -6,6 +6,7 @@ export const controls = {
   target: null as [number, number] | null,
   skip: false,
   near: -1,
+  galaxyOverview: false,
 };
 export const limit = (v: number, min: number, max: number) =>
   Math.min(max, Math.max(min, v));
@@ -40,7 +41,8 @@ export const useGame = create<{
       return { visited };
     }),
 }));
-export function spot(i: number, count: number): [number, number] {
+export function spot(i: number, count: number, world = -1): [number, number] {
+  if (world === 0) return i === 0 ? [0, -1.8] : [-4.3, -10.49];
   const cols = Math.ceil(Math.sqrt(count));
   return [
     ((i % cols) - (cols - 1) / 2) * 3.3,

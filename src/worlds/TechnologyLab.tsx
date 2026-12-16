@@ -1,3 +1,38 @@
+import { Assembly, type Build } from "./studio/Objects";
+const network: Build = (s) => {
+  const stations = [
+    [-3.3, -3.45],
+    [0, -3.45],
+    [3.3, -3.45],
+    [-3.3, -0.15],
+    [0, -0.15],
+    [3.3, -0.15],
+  ];
+  for (let i = 0; i < 5; i++) {
+    const [x, z] = stations[i],
+      [nx, nz] = stations[i + 1];
+    const elbow = z - 0.91;
+    s.rod([x, 0.04, z], [x, 0.04, elbow], 0.023, "#977b50");
+    s.rod([x, 0.04, elbow], [nx, 0.04, elbow], 0.023, "#977b50");
+    s.rod([nx, 0.04, elbow], [nx, 0.04, nz], 0.023, "#977b50");
+    s.group(
+      [x, 0.09, elbow],
+      () => s.ball([0, 0, 0], [0.075, 0.041, 0.058], "#92d6ca"),
+      (g, t) => {
+        const u = (t * 0.42 + i * 0.24) % 1;
+        g.position.x = x + (nx - x) * u;
+      },
+    );
+  }
+  s.display(
+    [0, 3.4, -9],
+    5.3,
+    1.35,
+    "SYSTEMS LABORATORY",
+    ["REQUEST  →  PROCESS  →  STORE", "Engineering simulations"],
+    "#9acec2",
+  );
+};
 import { Block } from "./architecture";
 export default function Lab() {
   return (
@@ -20,6 +55,7 @@ export default function Lab() {
           ))}
         </group>
       ))}
+      <Assembly build={network} />
       <Block
         at={[0, 0.08, -10.2]}
         size={[20, 0.14, 0.14]}

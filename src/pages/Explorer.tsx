@@ -40,6 +40,7 @@ import { Detail } from "../components/Content";
 import { worlds, entries, hello, goodbye } from "../data/profile";
 import { controls, spot, useGame } from "../game/state";
 import { chime, music } from "../audio";
+const FieldGuide = lazy(() => import("../components/FieldGuide"));
 const Scene = lazy(() => import("../game/Scene"));
 const icons = [
   Monitor,
@@ -61,6 +62,14 @@ type Panel =
   | "egg"
   | null;
 export default function Explorer() {
+  const [phase, setPhase] = useState(0),
+    [rotation, setRotation] = useState(0),
+    [part, setPart] = useState("");
+  const resetInspection = () => {
+    setPhase(0);
+    setRotation(0);
+    setPart("");
+  };
   const [trip, setTrip] = useState(0);
   const [world, setWorld] = useState(0),
     [playing, setPlaying] = useState(false),
@@ -100,6 +109,7 @@ export default function Explorer() {
   }, []);
   useEffect(() => () => music(false), []);
   const travel = (w: number, guided = false) => {
+    resetInspection();
     setTrip((t) => t + 1);
     setReady(false);
     setWorld(w);
@@ -108,8 +118,9 @@ export default function Explorer() {
     setTour(guided);
     setNear(-1);
     controls.near = -1;
+    controls.galaxyOverview = false;
     controls.jump = false;
-    const [x, z] = spot(0, entries(w).length);
+    const [x, z] = spot(0, entries(w).length, w);
     controls.target = [x, z + 1.45];
     chime(sound);
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -128,6 +139,7 @@ export default function Explorer() {
     }
   }, [near, tour, world, panel, discover]);
   const close = () => {
+    resetInspection();
     setPanel(null);
     if (panel === "exhibit") setTour(false);
   };
@@ -154,7 +166,10 @@ export default function Explorer() {
         <section
           ref={hero}
           className={
-            "hero " + (playing ? "playing " : "") + (day ? "day " : "")
+            "hero " +
+            (playing ? "playing " : "") +
+            (day ? "day " : "") +
+            (playing && world < 5 && panel === "exhibit" ? "inspecting" : "")
           }
           aria-label="Interactive universe"
         >
@@ -167,6 +182,11 @@ export default function Explorer() {
               }
             >
               <Scene
+                sound={sound}
+                inspect={panel === "exhibit" ? item : -1}
+                phase={phase}
+                rotation={rotation}
+                onPart={setPart}
                 trip={trip}
                 world={world}
                 playing={playing}
@@ -318,7 +338,7 @@ export default function Explorer() {
               <div className="miniMap" aria-label="World mini-map">
                 <MapPin size={12} />
                 {entries(world).map((_, i, a) => {
-                  const [x, z] = spot(i, a.length);
+                  const [x, z] = spot(i, a.length, world);
                   return (
                     <b
                       key={i}
@@ -586,9 +606,24 @@ export default function Explorer() {
                   <div className="category">
                     <Icon size={15} /> {worlds[world][1]} badge collected
                   </div>
+                  {world < 5 && (
+                    <Suspense fallback={null}>
+                      <FieldGuide
+                        key={world + "-" + item}
+                        world={world}
+                        i={item}
+                        phase={phase}
+                        setPhase={setPhase}
+                        rotation={rotation}
+                        setRotation={setRotation}
+                        part={part}
+                        close={close}
+                      />
+                    </Suspense>
+                  )}
                   <Detail w={world} i={item} />
                   {world === 6 && <blockquote>{goodbye}</blockquote>}
-                  {world === 4 && (
+                  {world === 4 && item < 3 && (
                     <div className="confetti" aria-hidden>
                       {Array.from({ length: 15 }, (_, i) => (
                         <i
@@ -605,9 +640,10 @@ export default function Explorer() {
                     {entries(world).length > 1 && (
                       <button
                         className="secondary"
-                        onClick={() =>
-                          setItem((item + 1) % entries(world).length)
-                        }
+                        onClick={() => {
+                          resetInspection();
+                          setItem((item + 1) % entries(world).length);
+                        }}
                       >
                         Next exhibit <ChevronRight size={15} />
                       </button>
@@ -653,6 +689,14 @@ export default function Explorer() {
               )}
               {panel === "egg" && (
                 <blockquote>
+                  {world === 2 && (
+                    <>
+                      Cache discovery · The fastest sample read is the one the
+                      database never receives. Revisit Database research and
+                      read book 7 twice.
+                      <br />
+                    </>
+                  )}
                   “Every great innovation begins with an idea.”
                   <br />— AIRA’s developer log
                 </blockquote>

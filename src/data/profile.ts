@@ -1,3 +1,4 @@
+import { stations } from "./exhibitions.ts";
 export const profile = {
   name: "Mallikarjun Mohan Badiger",
   title:
@@ -171,9 +172,12 @@ export const goodbye =
   "Thank you for exploring Mallikarjun's Universe! Every great innovation begins with an idea. Let's build something amazing together. Meow!";
 export function entries(w: number): string[][] {
   return [
-    [[profile.name, profile.about]],
-    education,
-    Object.values(skills).flatMap((s) => Object.entries(s)),
+    [
+      [profile.name, profile.about],
+      ["Profile photograph", profile.about],
+    ],
+    [...education].reverse(),
+    stations.map(([name, tech]) => [name, tech]),
     projects.map((p) => [p.name, p.description]),
     [...awards, ...training],
     startup,

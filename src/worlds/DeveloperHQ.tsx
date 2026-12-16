@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as T from "three";
+import { WallClock, WallRecords } from "./studio/Workspace";
 import { Block, Plant, Label } from "./architecture";
 export default function HQ() {
   const dots = useRef<T.Group>(null!);
@@ -48,6 +49,8 @@ export default function HQ() {
           ))}
         </group>
       ))}
+      <WallClock />
+      <WallRecords />
       <Plant at={[-4, 0, -6]} />
       <Plant at={[4, 0, -6]} />
       <Label text="DEVELOPER HEADQUARTERS" at={[0, 5.65, -9.8]} width={5.2} />
